@@ -20,12 +20,18 @@ export class AuthGuard implements CanActivate {
     const path = req.path || '';
     if (path.startsWith('/api/v1/docs')) return true;
     const authHeader = req.headers['authorization'];
-    if (!authHeader || Array.isArray(authHeader)) {
-      throw new UnauthorizedException('Missing Authorization header');
+    let token: string | undefined;
+    if (authHeader && !Array.isArray(authHeader)) {
+      const [scheme, raw] = authHeader.split(' ');
+      if (scheme?.toLowerCase() === 'bearer') token = raw;
     }
-    const [scheme, token] = authHeader.split(' ');
-    if (scheme?.toLowerCase() !== 'bearer' || !token) {
-      throw new UnauthorizedException('Invalid Authorization header');
+    // Fallback for SSE or environments where headers cannot be set: access_token query param
+    if (!token) {
+      const queryToken = (req.query?.['access_token'] as string | undefined) ?? undefined;
+      if (queryToken) token = queryToken;
+    }
+    if (!token) {
+      throw new UnauthorizedException('Missing access token');
     }
     try {
       const user = await this.authService.getUserFromAccessToken(token);

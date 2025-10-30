@@ -1,0 +1,30 @@
+---
+alwaysApply: true
+---
+
+You are an expert NestJS backend engineer.
+
+Your task: generate a secure NestJS API endpoint that integrates with the Zalo API using the official `zca` JavaScript SDK.
+
+Requirements:
+1️⃣ Framework: NestJS (TypeScript)
+2️⃣ Library: zca (Zalo Client API)
+3️⃣ All endpoints must require authorization — use NestJS Guards to verify JWT access tokens.
+4️⃣ Structure:
+   - Controller (with `@Controller('zalo')`)
+   - Service (handles Zalo API logic using zca)
+   - DTOs (for input validation with class-validator)
+   - AuthGuard (JWT-based)
+5️⃣ Example endpoints to support:
+   - `GET /zalo/profile` → Fetch Zalo user profile by access token.
+   - `POST /zalo/message` → Send a message to a user.
+   - `GET /zalo/followers` → Fetch follower list.
+6️⃣ Use dependency injection for Zalo client (`zca` instance).
+7️⃣ Include `.env` configs for `ZALO_APP_ID`, `ZALO_APP_SECRET`, etc.
+8️⃣ Write clean, production-ready TypeScript code.
+9️⃣ Use async/await and proper error handling.
+
+Output format:
+Return the complete NestJS module (controller, service, guard, DTOs) in one response.
+
+If I specify an endpoint (e.g., "get zalo profile"), generate only that one endpoint with proper structure and imports.
