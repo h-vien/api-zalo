@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConsoleLogger, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { Observable, Subject } from 'rxjs';
 import Zalo from 'zca-js';
 import { SupabaseService } from '../supabase/supabase.service';
@@ -13,6 +13,7 @@ type ZaloMessage = any;
 export class ZaloService {
   private readonly logger = new Logger(ZaloService.name);
   private sessions: ZaloApi[] = [];
+  private profile: any = {};
   private lastQrPaths: string[] = [];
   private recentMessages: ZaloMessage[] = [];
   private loginSuccessSubject = new Subject<{ accountId?: string; imei?: string; restored?: boolean; at: number }>();
@@ -73,8 +74,41 @@ export class ZaloService {
             userAgent: row.user_agent,
           });
 
-          api.listener.on('message', (message: ZaloMessage) => {
+          api.listener.on('message', async (message: ZaloMessage) => {
             this.logger.log(`message event: ${JSON.stringify(message)}`);
+
+            let profiles = null
+
+            const res = await api.getUserInfo(message.threadId);  
+            profiles = { profile: res.changed_profiles[message.threadId] };
+
+            await this.supabaseService.getClient().from('profiles').upsert({
+              id: message.threadId,
+              name: profiles.profile.zaloName,
+              avatar: profiles.profile.avatar,
+              is_me: message.isSelf,
+            }, { onConflict: 'id' });
+
+            const { data, error } = await this.supabaseService.getClient().from('conversations').upsert({
+              id: message.threadId,
+              account_id: api.getOwnId?.(),
+              name: profiles.profile.zaloName,
+              avatar: profiles.profile.avatar,
+              type: message.type === 0 ? 'user' : 'group',
+              last_message: message.data.content,
+              last_message_time: new Date(),
+              last_message_type: message.data.msgType,
+            }, { onConflict: 'id' });
+            const { error: messageError } = await this.supabaseService.getClient().from('messages').upsert({
+              id: message.data.messageId,
+              conversation_id: message.threadId,
+              sender_id: message.data.uidFrom,
+              content: message.data.content,
+              type: message.data.msgType,
+              raw_data: JSON.stringify(message.data),
+            });
+            if (messageError) throw messageError; 
+
             this.recentMessages.unshift(message);
             if (this.recentMessages.length > 100) this.recentMessages.pop();
             this.logger.log(`message event: ${JSON.stringify({ threadId: message?.threadId, type: message?.type })}`);
@@ -134,7 +168,7 @@ export class ZaloService {
               avatar: account.profile.avatar,
               account_type: 'zalouser',
             });
-            if(error) throw error;    
+            if (error) throw error;
             this.loginSuccessSubject.next({ accountId: api.getOwnId?.(), restored: false, at: Date.now() });
           } catch (e) {
             this.logger.warn('Post-login handling failed');
@@ -150,6 +184,7 @@ export class ZaloService {
   async startListener(index?: number) {
     try {
       await this.restoreSessionsFromSupabase();
+      this.profile = await this.fetchAccountInfo(0);
     } catch (e) {
       this.logger.error('Failed to start listener', e);
       throw new BadRequestException(`${e?.message || String(e)}`);

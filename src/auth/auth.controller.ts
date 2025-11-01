@@ -1,22 +1,39 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, MinLength, IsObject } from 'class-validator';
 import { AuthService } from './auth.service';
 import { AuthGuard } from './auth.guard';
 import { Public } from '../common/decorators/public.decorator';
 
 class LoginDto {
+  @IsEmail()
+  @IsNotEmpty()
   email!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(6)
   password!: string;
 }
 
 class RefreshDto {
+  @IsString()
+  @IsNotEmpty()
   refresh_token!: string;
 }
 
 class SignupDto {
+  @IsEmail()
+  @IsNotEmpty()
   email!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(6)
   password!: string;
-  // optional user metadata
+
+  @IsOptional()
+  @IsObject()
   data?: Record<string, any>;
 }
 
@@ -48,6 +65,7 @@ export class AuthController {
   @ApiBody({ type: RefreshDto })
   @Public()
   async refresh(@Body() body: RefreshDto) {
+    console.log(body, 'body');
     return this.authService.refresh(body.refresh_token);
   }
 
