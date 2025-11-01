@@ -50,6 +50,106 @@ class SendMessageDto {
   index?: number;
 }
 
+class GetUserInfoDto {
+  @IsString()
+  @IsNotEmpty()
+  userId!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  index?: number;
+}
+
+class SendLinkDto {
+  @IsString()
+  @IsNotEmpty()
+  targetId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  url!: string;
+
+  @IsOptional()
+  @IsString()
+  text?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  index?: number;
+}
+
+class SendSeenEventDto {
+  @IsString()
+  @IsNotEmpty()
+  threadId!: string;
+
+  @IsOptional()
+  @IsString()
+  messageId?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  index?: number;
+}
+
+class SendStickerDto {
+  @IsString()
+  @IsNotEmpty()
+  targetId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  stickerId!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  index?: number;
+}
+
+class SendVideoDto {
+  @IsString()
+  @IsNotEmpty()
+  targetId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  url!: string;
+
+  @IsOptional()
+  @IsString()
+  caption?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  index?: number;
+}
+
+class SendVoiceDto {
+  @IsString()
+  @IsNotEmpty()
+  targetId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  url!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  index?: number;
+}
+
 @ApiTags('zalo')
 @ApiBearerAuth()
 @Controller('zalo')
@@ -60,8 +160,7 @@ export class ZaloController {
   @ApiOperation({ summary: 'Login multiple Zalo accounts via QR (headless)' })
   @ApiBody({ type: LoginManyDto })
   async loginMany(@Body() body: LoginManyDto) {
-    const count = typeof body?.count === 'number' && body.count > 0 ? Math.min(body.count, 5) : 1;
-    return this.zaloService.loginQRMany(count);
+    return this.zaloService.loginQRMany();
   }
 
   @Post('listener/start')
@@ -133,6 +232,47 @@ export class ZaloController {
   @ApiBody({ type: SendMessageDto })
   async sendMessage(@Body() body: SendMessageDto) {
     return this.zaloService.sendMessage(body.targetId, body.content, body.index);
+  }
+
+  @Get('user-info')
+  @ApiOperation({ summary: 'Get user info' })
+  async getUserInfo(@Query() query: GetUserInfoDto) {
+    return this.zaloService.getUserInfo(query.userId, query.index);
+  }
+
+  @Post('send-link')
+  @ApiOperation({ summary: 'Send a link to a user or thread' })
+  @ApiBody({ type: SendLinkDto })
+  async sendLink(@Body() body: SendLinkDto) {
+    return this.zaloService.sendLink(body.targetId, body.url, body.text, body.index);
+  }
+
+  @Post('send-seen')
+  @ApiOperation({ summary: 'Send seen/read event' })
+  @ApiBody({ type: SendSeenEventDto })
+  async sendSeen(@Body() body: SendSeenEventDto) {
+    return this.zaloService.sendSeenEvent(body.threadId, body.messageId, body.index);
+  }
+
+  @Post('send-sticker')
+  @ApiOperation({ summary: 'Send a sticker' })
+  @ApiBody({ type: SendStickerDto })
+  async sendSticker(@Body() body: SendStickerDto) {
+    return this.zaloService.sendSticker(body.targetId, body.stickerId, body.index);
+  }
+
+  @Post('send-video')
+  @ApiOperation({ summary: 'Send a video' })
+  @ApiBody({ type: SendVideoDto })
+  async sendVideo(@Body() body: SendVideoDto) {
+    return this.zaloService.sendVideo(body.targetId, body.url, body.caption, body.index);
+  }
+
+  @Post('send-voice')
+  @ApiOperation({ summary: 'Send a voice message' })
+  @ApiBody({ type: SendVoiceDto })
+  async sendVoice(@Body() body: SendVoiceDto) {
+    return this.zaloService.sendVoice(body.targetId, body.url, body.index);
   }
 }
 

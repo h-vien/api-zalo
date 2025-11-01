@@ -23,8 +23,20 @@ Requirements:
 7️⃣ Include `.env` configs for `ZALO_APP_ID`, `ZALO_APP_SECRET`, etc.
 8️⃣ Write clean, production-ready TypeScript code.
 9️⃣ Use async/await and proper error handling.
+🔟 Write comprehensive E2E tests for all endpoints:
+   - Test authentication (valid/invalid JWT tokens)
+   - Test successful responses with mocked Zalo API
+   - Test error scenarios (invalid input, API failures, unauthorized access)
+   - Use `@nestjs/testing` with `supertest`
+   - Mock the Zalo service with Jest
+   - Include test setup/teardown for database and authentication
+   - Test all DTO validations
+   - Test edge cases and boundary conditions
 
 Output format:
-Return the complete NestJS module (controller, service, guard, DTOs) in one response.
+Return the complete NestJS module (controller, service, guard, DTOs, **E2E test suite**) in one response.
 
-If I specify an endpoint (e.g., "get zalo profile"), generate only that one endpoint with proper structure and imports.
+If I specify an endpoint (e.g., "get zalo profile"), generate:
+- The endpoint with proper structure and imports
+- Complete E2E test file for that specific endpoint
+- Mock setup and test utilities

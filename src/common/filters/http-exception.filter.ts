@@ -30,14 +30,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const errorResponse = {
       success: false,
       statusCode: status,
-      path: request.url,
-      timestamp: new Date().toISOString(),
       message,
     } as any;
 
     // Include stack in non-production to help debugging
     if (process.env.NODE_ENV !== 'production') {
       (errorResponse as any).stack = (exception as any)?.stack;
+      (errorResponse as any).path = request.url;
+      (errorResponse as any).timestamp = new Date().toISOString();
     }
 
     response.status(status).json(errorResponse);
