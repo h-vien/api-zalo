@@ -43,7 +43,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('signup')
-  @ApiOperation({ summary: 'Sign up with email and password (Supabase Auth)' })
+  @ApiOperation({ summary: 'Sign up (disabled)' })
   @ApiBody({ type: SignupDto })
   @Public()
   async signup(@Body() body: SignupDto) {
@@ -52,7 +52,7 @@ export class AuthController {
   }
 
   @Post('login')
-  @ApiOperation({ summary: 'Login with email and password (Supabase Auth)' })
+  @ApiOperation({ summary: 'Login (disabled)' })
   @ApiBody({ type: LoginDto })
   @Public()
   async login(@Body() body: LoginDto) {
@@ -61,11 +61,10 @@ export class AuthController {
   }
 
   @Post('refresh')
-  @ApiOperation({ summary: 'Refresh access token using Supabase refresh token' })
+  @ApiOperation({ summary: 'Refresh token (disabled)' })
   @ApiBody({ type: RefreshDto })
   @Public()
   async refresh(@Body() body: RefreshDto) {
-    console.log(body, 'body');
     return this.authService.refresh(body.refresh_token);
   }
 

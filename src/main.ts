@@ -22,7 +22,7 @@ async function bootstrap() {
   app.useGlobalPipes(new ValidationPipe());
   const config = new DocumentBuilder()
     .setTitle('API Chat Senlyzer')
-    .setDescription('API documentation for the NestJS + Supabase service')
+    .setDescription('API documentation for the NestJS service')
     .setVersion('1.0.0')
     .addBearerAuth()
     .build();

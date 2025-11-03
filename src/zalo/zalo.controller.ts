@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Post, Query, Sse, MessageEvent } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Post, Query, Sse, MessageEvent, UseInterceptors } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ZaloService } from './zalo.service';
 import { map } from 'rxjs/operators';
 import { Observable } from 'rxjs';
 import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 import { Type } from 'class-transformer';
+import { AnyFilesInterceptor } from '@nestjs/platform-express';
 
 class LoginManyDto {
   count?: number;
@@ -43,11 +44,13 @@ class SendMessageDto {
   @IsNotEmpty()
   content!: string;
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  index?: number;
+  @IsString()
+  @IsNotEmpty()
+  threadType!: 'user' | 'group';
+
+  @IsString()
+  @IsNotEmpty()
+  userId!: string;
 }
 
 class GetUserInfoDto {
@@ -150,6 +153,32 @@ class SendVoiceDto {
   index?: number;
 }
 
+class SendChatMessageDto {
+  @IsString()
+  @IsNotEmpty()
+  conversationId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  accountId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  type!: string; // e.g., 'webchat'
+
+  @IsString()
+  @IsNotEmpty()
+  accountType!: string; // e.g., 'zalouser'
+
+  @IsString()
+  @IsNotEmpty()
+  senderId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  content!: string;
+}
+
 @ApiTags('zalo')
 @ApiBearerAuth()
 @Controller('zalo')
@@ -231,7 +260,20 @@ export class ZaloController {
   @ApiOperation({ summary: 'Send a message to a user or thread' })
   @ApiBody({ type: SendMessageDto })
   async sendMessage(@Body() body: SendMessageDto) {
-    return this.zaloService.sendMessage(body.targetId, body.content, body.index);
+    return this.zaloService.sendMessage(body.targetId, body.content, body.threadType, body.userId);
+  }
+
+  @Post('message')
+  @ApiOperation({ summary: 'Send a message using conversation/account payload' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ type: SendChatMessageDto })
+  @UseInterceptors(AnyFilesInterceptor())
+  async sendChatMessage(@Body() body: SendChatMessageDto) {
+    return this.zaloService.sendMessageToConversation(body.conversationId, body.accountId, body.content, {
+      type: body.type,
+      accountType: body.accountType,
+      senderId: body.senderId,
+    });
   }
 
   @Get('user-info')

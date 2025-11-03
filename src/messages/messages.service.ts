@@ -1,22 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { SupabaseService } from '../supabase/supabase.service';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { MessageEntity } from '../entities/message.entity';
 
 @Injectable()
 export class MessagesService {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    @InjectRepository(MessageEntity) private readonly messageRepo: Repository<MessageEntity>,
+  ) {}
 
   async getMessages(limit = 50) {
-    const client = this.supabaseService.getClient();
-    const { data, error } = await client
-      .from('messages')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(limit);
-
-    if (error) {
-      throw error;
-    }
-    return data ?? [];
+    const safeLimit = Math.max(1, Math.min(500, limit));
+    return this.messageRepo.find({
+      order: { created_at: 'DESC' as any },
+      take: safeLimit,
+    });
   }
 }
 

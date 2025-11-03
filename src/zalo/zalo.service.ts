@@ -1,7 +1,13 @@
 import { BadRequestException, ConsoleLogger, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { Observable, Subject } from 'rxjs';
 import Zalo from 'zca-js';
-import { SupabaseService } from '../supabase/supabase.service';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { ZaloSessionEntity } from '../entities/zalo-session.entity';
+import { AccountEntity } from '../entities/account.entity';
+import { ProfileEntity } from '../entities/profile.entity';
+import { ConversationEntity } from '../entities/conversation.entity';
+import { MessageEntity } from '../entities/message.entity';
 
 
 
@@ -13,13 +19,19 @@ type ZaloMessage = any;
 export class ZaloService {
   private readonly logger = new Logger(ZaloService.name);
   private sessions: ZaloApi[] = [];
-  private profile: any = {};
+  private profiles: any = [];
   private lastQrPaths: string[] = [];
   private recentMessages: ZaloMessage[] = [];
   private loginSuccessSubject = new Subject<{ accountId?: string; imei?: string; restored?: boolean; at: number }>();
   private messageSubject = new Subject<ZaloMessage>();
 
-  constructor(private readonly supabaseService: SupabaseService) { }
+  constructor(
+    @InjectRepository(ZaloSessionEntity) private readonly sessionRepo: Repository<ZaloSessionEntity>,
+    @InjectRepository(AccountEntity) private readonly accountRepo: Repository<AccountEntity>,
+    @InjectRepository(ProfileEntity) private readonly profileRepo: Repository<ProfileEntity>,
+    @InjectRepository(ConversationEntity) private readonly conversationRepo: Repository<ConversationEntity>,
+    @InjectRepository(MessageEntity) private readonly messageRepo: Repository<MessageEntity>,
+  ) { }
 
   // SSE: streams
   onLoginSuccess(): Observable<{ accountId?: string; imei?: string; restored?: boolean; at: number }> {
@@ -30,84 +42,106 @@ export class ZaloService {
     return this.messageSubject.asObservable();
   }
 
-  // Save a session to Supabase (on successful login)
+  // Save a session to DB (on successful login)
   private async saveSessionToSupabase(api: ZaloApi) {
     const imei = api.listener?.ctx?.imei ?? api.ctx?.imei ?? api.imei ?? api.getOwnId();
     const userAgent = api.listener?.userAgent ?? api.ctx?.userAgent ?? undefined;
     // The cookies property might be in different places depending on zca-js
     const cookies = api.listener?.ctx?.cookie ?? api.cookies ?? api.ctx?.cookie ?? {};
     try {
-      const client = this.supabaseService.getClient();
-      const { error } = await client.from('zalo_sessions').upsert(
-        [{ imei, user_agent: userAgent, cookies }],
-        { onConflict: 'imei' }
-      );
-      if (error) throw error;
+      await this.sessionRepo.save({
+        user_id: api.getOwnId?.() ?? '',
+        imei: imei ?? null,
+        user_agent: userAgent ?? null,
+        cookies,
+      });
       this.logger.log(`Saved zalo session ${imei}`);
     } catch (error) {
       this.logger.error('Failed to save zalo session', error);
     }
   }
 
-  // Load and restore sessions from Supabase (on boot)
+  // Load and restore sessions from DB (on boot)
   async restoreSessionsFromSupabase(): Promise<{ restored: number; errors: string[] }> {
     const errors: string[] = [];
     let restored = 0;
     try {
-      const client = this.supabaseService.getClient();
-      const { data, error } = await client.from('zalo_sessions').select('*');
-      if (error) {
-        const msg = `Failed to fetch zalo sessions from Supabase: ${error.message || error}`;
-        this.logger.error('Failed to fetch zalo sessions from Supabase', error);
-        errors.push(msg);
-        return { restored, errors };
-      }
+      const data = await this.sessionRepo.find();
       if (!data) return { restored, errors };
       const ZaloClass = (Zalo as any).Zalo;
       for (const row of data) {
         try {
           // Relogin using cookies/imei/userAgent if possible
           const zalo = new ZaloClass({ selfListen: true, checkUpdate: true, logging: false });
-          const api: ZaloApi = await zalo.login({
-            cookie: row.cookies,
-            imei: row.imei,
-            userAgent: row.user_agent,
+          const api: ZaloApi = await new Promise((resolve) => {
+            zalo.login({
+              cookie: row.cookies,
+              imei: row.imei,
+              userAgent: row.user_agent,
+            }).then((api: ZaloApi) => {
+              resolve(api);
+            }).catch(async (err: any) => {
+              if (err.message.includes('Đăng nhập thất bại')) {
+                console.log('Đăng nhập thất bại', row.user_id);
+                await this.accountRepo.update({ user_id: row.user_id }, { status: 'offline' });
+              }
+              resolve(null);
+            });
           });
+
+          if (!api) continue;
+
+
+          const profile = await api.fetchAccountInfo();
 
           api.listener.on('message', async (message: ZaloMessage) => {
             this.logger.log(`message event: ${JSON.stringify(message)}`);
 
-            let profiles = null
+            let profile = null
+            const type = message.type === 0 ? 'user' : 'group';
+            if (type === 'user') {
+              const res = await api.getUserInfo(message.threadId);
+              profile = { profile: res.changed_profiles[message.threadId] };
+              await this.profileRepo.save({
+                id: message.data.uidFrom,
+                name: profile.profile.zaloName,
+                avatar: profile.profile.avatar,
+                is_me: message.isSelf,
+              });
+              await this.conversationRepo.save({
+                id: message.threadId,
+                account_id: api.getOwnId?.(),
+                name: profile.profile.zaloName,
+                avatar: profile.profile.avatar,
+                type: 'user',
+                last_message: message.data.content,
+                last_message_time: new Date(),
+                last_message_type: message.data.msgType,
+              });
+            } else if (type === 'group') {
+                const res = await api.getGroupInfo(message.threadId);
+                const groupProfile = res.gridInfoMap[message.threadId];
+                await this.conversationRepo.save({
+                  id: message.threadId,
+                  account_id: api.getOwnId?.(),
+                  name: groupProfile.name,
+                  avatar: groupProfile.fullAvt,
+                  type: 'group',
+                  last_message: message.data.content,
+                  last_message_time: new Date(),
+                  last_message_type: message.data.msgType,
+                });
+            }
 
-            const res = await api.getUserInfo(message.threadId);  
-            profiles = { profile: res.changed_profiles[message.threadId] };
 
-            await this.supabaseService.getClient().from('profiles').upsert({
-              id: message.threadId,
-              name: profiles.profile.zaloName,
-              avatar: profiles.profile.avatar,
-              is_me: message.isSelf,
-            }, { onConflict: 'id' });
-
-            const { data, error } = await this.supabaseService.getClient().from('conversations').upsert({
-              id: message.threadId,
-              account_id: api.getOwnId?.(),
-              name: profiles.profile.zaloName,
-              avatar: profiles.profile.avatar,
-              type: message.type === 0 ? 'user' : 'group',
-              last_message: message.data.content,
-              last_message_time: new Date(),
-              last_message_type: message.data.msgType,
-            }, { onConflict: 'id' });
-            const { error: messageError } = await this.supabaseService.getClient().from('messages').upsert({
+            await this.messageRepo.save({
               id: message.data.messageId,
               conversation_id: message.threadId,
               sender_id: message.data.uidFrom,
               content: message.data.content,
               type: message.data.msgType,
-              raw_data: JSON.stringify(message.data),
-            });
-            if (messageError) throw messageError; 
+              raw_data: message.data,
+            } as any);
 
             this.recentMessages.unshift(message);
             if (this.recentMessages.length > 100) this.recentMessages.pop();
@@ -117,15 +151,19 @@ export class ZaloService {
           api.listener.start();
           this.logger.log(`Restored Zalo session for ${row.imei}`);
           this.sessions.push(api);
+          this.profiles.push(profile);
           restored += 1;
-          this.loginSuccessSubject.next({ accountId: api.getOwnId?.(), imei: row.imei, restored: true, at: Date.now() });
+          this.loginSuccessSubject.next({ accountId: api.getOwnId?.(), imei: row.imei ?? '', restored: true, at: Date.now() });
         } catch (err: any) {
+          if (err.message.includes('Đăng nhập thất bại')) {
+            console.log('Đăng nhập thất bại',);
+          }
           this.logger.error('Failed to restore session', err);
           errors.push(err);
         }
       }
     } catch (e: any) {
-      this.logger.error('Failed to restore zalo sessions from Supabase', e);
+      this.logger.error('Failed to restore zalo sessions from DB', e);
       errors.push(e);
     }
     return { restored, errors };
@@ -160,7 +198,7 @@ export class ZaloService {
             this.sessions.push(api);
             await this.saveSessionToSupabase(api);
             const account = await api.fetchAccountInfo();
-            const { error } = await this.supabaseService.getClient().from('accounts').upsert({
+            await this.accountRepo.save({
               id: api.getOwnId?.(),
               user_id: account.profile.userId,
               name: account.profile.displayName,
@@ -168,7 +206,6 @@ export class ZaloService {
               avatar: account.profile.avatar,
               account_type: 'zalouser',
             });
-            if (error) throw error;
             this.loginSuccessSubject.next({ accountId: api.getOwnId?.(), restored: false, at: Date.now() });
           } catch (e) {
             this.logger.warn('Post-login handling failed');
@@ -184,7 +221,7 @@ export class ZaloService {
   async startListener(index?: number) {
     try {
       await this.restoreSessionsFromSupabase();
-      this.profile = await this.fetchAccountInfo(0);
+
     } catch (e) {
       this.logger.error('Failed to start listener', e);
       throw new BadRequestException(`${e?.message || String(e)}`);
@@ -221,8 +258,9 @@ export class ZaloService {
   }
 
   // Utilities for API access
-  private getApiOrThrow(index?: number): ZaloApi {
-    const api = typeof index === 'number' ? this.sessions[index] : this.sessions[0];
+  private getApiOrThrow(userId?: string): ZaloApi {
+    const profile = this.profiles.find((profile: any) => profile.profile.userKey === userId);
+    const api = this.sessions.find((api) => api.getOwnId?.() === profile.profile?.userId);
     if (!api) {
       throw new NotFoundException('No active Zalo session');
     }
@@ -233,7 +271,7 @@ export class ZaloService {
   async acceptFriendRequest(userId: string, index?: number) {
     try {
       if (!userId) throw new BadRequestException('userId is required');
-      const api = this.getApiOrThrow(index);
+      const api = this.getApiOrThrow();
       return await api.acceptFriendRequest(userId);
     } catch (err: any) {
       this.logger.error('acceptFriendRequest failed', err);
@@ -244,7 +282,7 @@ export class ZaloService {
 
   async fetchAccountInfo(index?: number) {
     try {
-      const api = this.getApiOrThrow(index);
+      const api = this.getApiOrThrow();
       return await api.fetchAccountInfo();
     } catch (err: any) {
       this.logger.error('fetchAccountInfo failed', err);
@@ -253,13 +291,51 @@ export class ZaloService {
     }
   }
 
-  async sendMessage(targetId: string, content: string, index?: number) {
+  async sendMessage(targetId: string, content: string, threadType: 'user' | 'group', userId: string) {
     try {
       if (!targetId || !content) throw new BadRequestException('targetId and content are required');
-      const api = this.getApiOrThrow(index);
-      return await api.sendMessage(targetId, content);
+      const api = this.getApiOrThrow(userId);
+
     } catch (err: any) {
       this.logger.error('sendMessage failed', err);
+      if (err instanceof BadRequestException || err instanceof NotFoundException) throw err;
+      throw new InternalServerErrorException('Failed to send message');
+    }
+  }
+
+  async sendMessageToConversation(conversationId: string, accountId: string, content: string, meta?: { type?: string; accountType?: string; senderId?: string; }) {
+    try {
+      if (!conversationId || !accountId || !content) {
+        throw new BadRequestException('conversationId, accountId and content are required');
+      }
+      const api = this.getApiOrThrow(accountId);
+
+      const ZaloType = (Zalo as any).ThreadType
+
+      const result = await api.sendMessage(content, conversationId, ZaloType.User);
+      // Best-effort persistence mirroring listener behavior
+      try {
+        await this.conversationRepo.save({
+          id: conversationId,
+          account_id: api.getOwnId?.(),
+          last_message: content,
+          last_message_time: new Date(),
+          last_message_type: 'text',
+          type: 'user',
+        } as any);
+        await this.messageRepo.save({
+          conversation_id: conversationId,
+          sender_id: meta?.senderId ?? api.getOwnId?.(),
+          content,
+          type: 'text',
+          raw_data: { meta },
+        } as any);
+      } catch (persistErr) {
+        this.logger.warn('sendMessageToConversation persistence warning');
+      }
+      return result;
+    } catch (err: any) {
+      this.logger.error('sendMessageToConversation failed', err);
       if (err instanceof BadRequestException || err instanceof NotFoundException) throw err;
       throw new InternalServerErrorException('Failed to send message');
     }
@@ -268,7 +344,7 @@ export class ZaloService {
   async getUserInfo(userId: string, index?: number) {
     try {
       if (!userId) throw new BadRequestException('userId is required');
-      const api = this.getApiOrThrow(index);
+      const api = this.getApiOrThrow(userId);
       return await api.getUserInfo(userId);
     } catch (err: any) {
       this.logger.error('getUserInfo failed', err);
@@ -280,7 +356,7 @@ export class ZaloService {
   async sendLink(targetId: string, url: string, text?: string, index?: number) {
     try {
       if (!targetId || !url) throw new BadRequestException('targetId and url are required');
-      const api = this.getApiOrThrow(index);
+      const api = this.getApiOrThrow();
       return await api.sendLink(targetId, url, text);
     } catch (err: any) {
       this.logger.error('sendLink failed', err);
@@ -292,7 +368,7 @@ export class ZaloService {
   async sendSeenEvent(threadId: string, messageId?: string, index?: number) {
     try {
       if (!threadId) throw new BadRequestException('threadId is required');
-      const api = this.getApiOrThrow(index);
+      const api = this.getApiOrThrow();
       return await api.sendSeenEvent(threadId, messageId);
     } catch (err: any) {
       this.logger.error('sendSeenEvent failed', err);
@@ -304,7 +380,7 @@ export class ZaloService {
   async sendSticker(targetId: string, stickerId: string | number, index?: number) {
     try {
       if (!targetId || !stickerId) throw new BadRequestException('targetId and stickerId are required');
-      const api = this.getApiOrThrow(index);
+      const api = this.getApiOrThrow();
       return await api.sendSticker(targetId, stickerId);
     } catch (err: any) {
       this.logger.error('sendSticker failed', err);
@@ -316,7 +392,7 @@ export class ZaloService {
   async sendVideo(targetId: string, url: string, caption?: string, index?: number) {
     try {
       if (!targetId || !url) throw new BadRequestException('targetId and url are required');
-      const api = this.getApiOrThrow(index);
+      const api = this.getApiOrThrow();
       return await api.sendVideo(targetId, url, caption);
     } catch (err: any) {
       this.logger.error('sendVideo failed', err);
@@ -328,7 +404,7 @@ export class ZaloService {
   async sendVoice(targetId: string, url: string, index?: number) {
     try {
       if (!targetId || !url) throw new BadRequestException('targetId and url are required');
-      const api = this.getApiOrThrow(index);
+      const api = this.getApiOrThrow();
       return await api.sendVoice(targetId, url);
     } catch (err: any) {
       this.logger.error('sendVoice failed', err);

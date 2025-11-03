@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
 import { MessagesService } from './messages.service';
 import { MessagesController } from './messages.controller';
-import { SupabaseModule } from '../supabase/supabase.module';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { MessageEntity } from '../entities/message.entity';
 
 @Module({
-  imports: [SupabaseModule],
+  imports: [TypeOrmModule.forFeature([MessageEntity])],
   controllers: [MessagesController],
   providers: [MessagesService],
 })
