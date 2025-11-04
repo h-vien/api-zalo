@@ -378,15 +378,8 @@ export class ZaloService implements OnModuleInit, OnModuleDestroy {
           account_id: api.getOwnId?.(),
           last_message: content,
           last_message_time: new Date(),
-          last_message_type: 'text',
+          last_message_type: 'webchat',
           type: 'user',
-        } as any);
-        await this.messageRepo.save({
-          conversation_id: conversationId,
-          sender_id: meta?.senderId ?? api.getOwnId?.(),
-          content,
-          type: 'text',
-          raw_data: { meta },
         } as any);
       } catch (persistErr) {
         this.logger.warn('sendMessageToConversation persistence warning');

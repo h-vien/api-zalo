@@ -237,7 +237,7 @@ export class ZaloController {
       map((payload) => ({ data: payload }))
     );
   }
-
+  
   @Sse('sse/messages')
   @ApiOperation({ summary: 'SSE stream for incoming Zalo messages' })
   sseMessages(): Observable<MessageEvent> {
