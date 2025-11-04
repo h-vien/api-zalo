@@ -6,6 +6,7 @@ import { Observable } from 'rxjs';
 import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
+import { Public } from '../common/decorators/public.decorator';
 
 class LoginManyDto {
   count?: number;
@@ -192,6 +193,7 @@ export class ZaloController {
     return this.zaloService.loginQRMany();
   }
 
+  @Public()
   @Post('listener/start')
   @ApiOperation({ summary: 'Start message listener (optionally a specific session index)' })
   @ApiBody({ type: ListenerIndexDto })
@@ -199,6 +201,7 @@ export class ZaloController {
     return this.zaloService.startListener(body?.index);
   }
 
+  @Public()
   @Post('listener/stop')
   @ApiOperation({ summary: 'Stop message listener (optionally a specific session index)' })
   @ApiBody({ type: ListenerIndexDto })

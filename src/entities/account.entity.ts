@@ -22,6 +22,9 @@ export class AccountEntity {
 
   @Column({ type: 'varchar', nullable: true })
   status!: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  created_at!: Date | null;
 }
 
 

@@ -43,7 +43,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('signup')
-  @ApiOperation({ summary: 'Sign up (disabled)' })
+  @ApiOperation({ summary: 'Sign up via Clerk (client-handled)' })
   @ApiBody({ type: SignupDto })
   @Public()
   async signup(@Body() body: SignupDto) {
@@ -52,7 +52,7 @@ export class AuthController {
   }
 
   @Post('login')
-  @ApiOperation({ summary: 'Login (disabled)' })
+  @ApiOperation({ summary: 'Login via Clerk (client-handled)' })
   @ApiBody({ type: LoginDto })
   @Public()
   async login(@Body() body: LoginDto) {
@@ -61,7 +61,7 @@ export class AuthController {
   }
 
   @Post('refresh')
-  @ApiOperation({ summary: 'Refresh token (disabled)' })
+  @ApiOperation({ summary: 'Refresh via Clerk (client-handled)' })
   @ApiBody({ type: RefreshDto })
   @Public()
   async refresh(@Body() body: RefreshDto) {

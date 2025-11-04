@@ -22,10 +22,16 @@ export class RolesGuard implements CanActivate {
     const req = context.switchToHttp().getRequest();
     const user = req.user;
 
-    const roles: string[] = normalizeToArray(user?.user_metadata?.roles) 
+    // Prefer Clerk claims if present
+    const clerkRoles = normalizeToArray((user as any)?.publicMetadata?.roles) 
+      || normalizeToArray((user as any)?.org_role)
+      || [];
+    const supaRoles = normalizeToArray(user?.user_metadata?.roles) 
       || normalizeToArray(user?.app_metadata?.roles)
       || [];
-    const permissions: string[] = normalizeToArray(user?.user_metadata?.permissions)
+    const roles: string[] = [...new Set([...(clerkRoles || []), ...(supaRoles || [])])];
+    const permissions: string[] = normalizeToArray((user as any)?.publicMetadata?.permissions)
+      || normalizeToArray(user?.user_metadata?.permissions)
       || normalizeToArray(user?.app_metadata?.permissions)
       || [];
 

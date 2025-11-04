@@ -4,11 +4,13 @@ import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from './auth.guard';
 import { RolesGuard } from './roles.guard';
+import { ClerkService } from './clerk.service';
 
 @Module({
   imports: [],
   providers: [
     AuthService,
+    ClerkService,
     AuthGuard,
     {
       provide: APP_GUARD,
@@ -20,7 +22,7 @@ import { RolesGuard } from './roles.guard';
     },
   ],
   controllers: [AuthController],
-  exports: [AuthService, AuthGuard],
+  exports: [AuthService, AuthGuard, ClerkService],
 })
 export class AuthModule {}
 

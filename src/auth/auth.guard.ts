@@ -1,12 +1,12 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
-import { AuthService } from './auth.service';
 import { IS_PUBLIC_KEY } from '../common/decorators/public.decorator';
+import { ClerkService } from './clerk.service';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private readonly authService: AuthService, private readonly reflector: Reflector) {}
+  constructor(private readonly clerk: ClerkService, private readonly reflector: Reflector) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>();
@@ -20,6 +20,7 @@ export class AuthGuard implements CanActivate {
     const path = req.path || '';
     if (path.startsWith('/api/v1/docs')) return true;
     const authHeader = req.headers['authorization'];
+    console.log(authHeader, 'authHeader');
     let token: string | undefined;
     if (authHeader && !Array.isArray(authHeader)) {
       const [scheme, raw] = authHeader.split(' ');
@@ -33,9 +34,10 @@ export class AuthGuard implements CanActivate {
     if (!token) {
       throw new UnauthorizedException('Missing access token');
     }
+    console.log(token, 'token');
     try {
-      const user = await this.authService.getUserFromAccessToken(token);
-      (req as any).user = user;
+      const claims = await this.clerk.verifyAccessToken(token);
+      (req as any).user = claims;
       return true;
     } catch (e) {
       throw new UnauthorizedException('Invalid or expired token');

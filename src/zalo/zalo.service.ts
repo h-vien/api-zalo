@@ -1,4 +1,4 @@
-import { BadRequestException, ConsoleLogger, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConsoleLogger, Injectable, InternalServerErrorException, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Observable, Subject } from 'rxjs';
 import Zalo from 'zca-js';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -16,7 +16,7 @@ type ZaloApi = any;
 type ZaloMessage = any;
 
 @Injectable()
-export class ZaloService {
+export class ZaloService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ZaloService.name);
   private sessions: ZaloApi[] = [];
   private profiles: any = [];
@@ -24,6 +24,12 @@ export class ZaloService {
   private recentMessages: ZaloMessage[] = [];
   private loginSuccessSubject = new Subject<{ accountId?: string; imei?: string; restored?: boolean; at: number }>();
   private messageSubject = new Subject<ZaloMessage>();
+  private healthCheckInterval?: NodeJS.Timeout;
+  private reconnectTimeout?: NodeJS.Timeout;
+  private lastMessageAt = Date.now();
+  private backoffMs = 1000; // start at 1s
+  private readonly maxBackoffMs = 60_000; // cap at 60s
+  private isStarting = false;
 
   constructor(
     @InjectRepository(ZaloSessionEntity) private readonly sessionRepo: Repository<ZaloSessionEntity>,
@@ -40,6 +46,57 @@ export class ZaloService {
 
   onMessage(): Observable<ZaloMessage> {
     return this.messageSubject.asObservable();
+  }
+
+  async onModuleInit() {
+    this.logger.log('ZaloService initializing - starting always-on listener');
+    this.startListenersWithBackoff(0);
+    this.startHealthMonitor();
+  }
+
+  async onModuleDestroy() {
+    if (this.healthCheckInterval) clearInterval(this.healthCheckInterval);
+    if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
+    try {
+      for (const api of this.sessions) {
+        try { api?.listener?.stop?.(); } catch {}
+      }
+    } catch {}
+  }
+
+  private startHealthMonitor() {
+    if (this.healthCheckInterval) clearInterval(this.healthCheckInterval);
+    this.healthCheckInterval = setInterval(() => {
+      const idleMs = Date.now() - this.lastMessageAt;
+      // If no messages for 5 minutes, attempt restart
+      if (idleMs > 5 * 60_000) {
+        this.logger.warn('Listener idle detected (>5m). Attempting restart.');
+        this.startListenersWithBackoff(0);
+      }
+    }, 60_000);
+  }
+
+  private startListenersWithBackoff(initialDelayMs: number) {
+    if (this.isStarting) return;
+    this.isStarting = true;
+    const schedule = (delay: number) => {
+      if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
+      this.reconnectTimeout = setTimeout(async () => {
+        try {
+          await this.restoreSessionsFromSupabase();
+          // Success: reset backoff
+          this.backoffMs = 1000;
+          this.isStarting = false;
+          this.logger.log('Listeners started/restored successfully');
+        } catch (e) {
+          this.logger.error('Failed to (re)start listeners, scheduling retry', e as any);
+          this.backoffMs = Math.min(this.backoffMs * 2, this.maxBackoffMs);
+          this.isStarting = false;
+          schedule(this.backoffMs);
+        }
+      }, Math.max(0, initialDelayMs));
+    };
+    schedule(initialDelayMs);
   }
 
   // Save a session to DB (on successful login)
@@ -96,6 +153,7 @@ export class ZaloService {
 
           api.listener.on('message', async (message: ZaloMessage) => {
             this.logger.log(`message event: ${JSON.stringify(message)}`);
+            this.lastMessageAt = Date.now();
 
             let profile = null
             const type = message.type === 0 ? 'user' : 'group';

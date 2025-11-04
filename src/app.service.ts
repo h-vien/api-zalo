@@ -1,8 +1,17 @@
-import { Injectable, BadRequestException, NotImplementedException } from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
+import { AccountEntity } from './entities/account.entity';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { ConversationEntity } from './entities/conversation.entity';
+import { MessageEntity } from './entities/message.entity';
 
 @Injectable()
 export class AppService {
-  constructor() {}
+  constructor(
+    @InjectRepository(AccountEntity) private readonly accountRepo: Repository<AccountEntity>,
+    @InjectRepository(ConversationEntity) private readonly conversationRepo: Repository<ConversationEntity>,
+    @InjectRepository(MessageEntity) private readonly messageRepo: Repository<MessageEntity>,
+  ) {}
 
   async handleQuery(query: Record<string, any>) {
     // Handle get-accounts query
@@ -23,14 +32,22 @@ export class AppService {
     const parsedLimit = Number(limit);
     const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 && parsedLimit <= 500 ? parsedLimit : 50;
 
-    throw new NotImplementedException('Accounts listing not implemented without Supabase');
+    return this.accountRepo.find({
+      order: { created_at: 'DESC' as any },
+    });
   }
 
   private async getConversations(accountId: string) {
-    throw new NotImplementedException('Conversations listing not implemented without Supabase');
+    return this.conversationRepo.find({
+      where: { account_id: accountId },
+      order: { last_message_time: 'DESC' as any },
+    });
   }
   
   private async getMessages(conversationId: string) {
-    throw new NotImplementedException('Messages listing not implemented without Supabase');
+    return this.messageRepo.find({
+      where: { conversation_id: conversationId },
+      order: { created_at: 'DESC' as any },
+    });
   }
 }
